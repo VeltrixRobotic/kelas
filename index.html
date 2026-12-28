@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="ms" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32-S2 Mini — Dashboard MQTT</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- MQTT.js -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen antialiased selection:bg-sky-500/30">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- 1. Header -->
+    <header class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl backdrop-blur">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-3">
+            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">
+              ESP32-S2 Mini — Dashboard MQTT
+            </h1>
+            <!-- Pil Status Sambungan -->
+            <span id="statusPill" class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+              <span id="statusText">Menyambung...</span>
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-400">
+            Sensor AHT20 + BMP280 · Topik aktif: <code id="badgeActiveTopic" class="text-sky-400 font-mono bg-slate-950 px-1.5 py-0.5 rounded">fahmi/data</code>
+          </p>
+        </div>
+
+        <!-- Butang Tindakan -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnSimulate" type="button"
+            class="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs sm:text-sm font-medium transition cursor-pointer">
+            Simulasi Data
+          </button>
+          <button id="btnClear" type="button"
+            class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-medium transition cursor-pointer">
+            Kosongkan Graf
+          </button>
+          <button id="btnPause" type="button"
+            class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-medium transition cursor-pointer">
+            Jeda Kemas Kini
+          </button>
+          <button id="btnToggleSettings" type="button"
+            class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-semibold shadow-md shadow-sky-900/40 transition cursor-pointer inline-flex items-center gap-1.5">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            Tetapan
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. Panel Tetapan (Collapsible) -->
+    <section id="settingsPanel" class="hidden bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-base font-semibold text-white">Tetapan Sambungan MQTT</h2>
+        <span class="text-xs text-slate-400">Disimpan secara automatik di pelayar</span>
+      </div>
+      <form id="settingsForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
+        <div class="lg:col-span-4">
+          <label for="inputBroker" class="block text-xs font-medium text-slate-300 mb-1.5">
+            URL Broker WebSocket
+          </label>
+          <input id="inputBroker" type="text" required placeholder="wss://test.mosquitto.org:8081"
+            class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/60 focus:border-sky-500 font-mono" />
+        </div>
+
+        <div class="lg:col-span-2">
+          <label for="inputTopic" class="block text-xs font-medium text-slate-300 mb-1.5">
+            Topik Data Sensor
+          </label>
+          <input id="inputTopic" type="text" required placeholder="fahmi/data"
+            class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/60 focus:border-sky-500 font-mono" />
+        </div>
+
+        <div class="lg:col-span-2">
+          <label for="inputRedTopic" class="block text-xs font-medium text-rose-300 mb-1.5">
+            Topik LED Merah (GPIO 7)
+          </label>
+          <input id="inputRedTopic" type="text" required placeholder="fahmi/led/red"
+            class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500/60 focus:border-rose-500 font-mono" />
+        </div>
+
+        <div class="lg:col-span-2">
+          <label for="inputGreenTopic" class="block text-xs font-medium text-emerald-300 mb-1.5">
+            Topik LED Hijau (GPIO 9)
+          </label>
+          <input id="inputGreenTopic" type="text" required placeholder="fahmi/led/green"
+            class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/60 focus:border-emerald-500 font-mono" />
+        </div>
+
+        <div class="lg:col-span-2">
+          <label for="inputMaxPoints" class="block text-xs font-medium text-slate-300 mb-1.5">
+            Had Titik Graf
+          </label>
+          <input id="inputMaxPoints" type="number" min="5" max="200" required
+            class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/60 focus:border-sky-500" />
+        </div>
+
+        <div class="sm:col-span-2 lg:col-span-12 flex justify-end pt-1">
+          <button type="submit"
+            class="w-full sm:w-auto py-2.5 px-6 rounded-xl bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white text-sm font-semibold shadow-md shadow-sky-900/40 transition cursor-pointer">
+            Simpan &amp; Sambung Semula
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- 3. Bahagian Kawalan: 2 Kad Suis Bersebelahan -->
+    <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- Kad 1: LED Merah (GPIO 7) -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-center gap-4">
+            <div id="ledRedIconWrap" class="p-3.5 rounded-2xl bg-slate-800 border border-slate-700 text-slate-500 transition-all duration-300 shrink-0">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-base font-semibold text-white">LED Merah (GPIO 7)</h2>
+                <span id="ledRedBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 transition-all">
+                  PADAM
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1 truncate">
+                Topik: <code id="ledRedTopicLabel" class="text-rose-400 font-mono">fahmi/led/red</code>
+              </p>
+              <p id="ledRedLog" class="text-xs text-slate-300 mt-0.5">
+                Log: Sedia untuk dikawal.
+              </p>
+            </div>
+          </div>
+
+          <!-- Suis LED Merah -->
+          <label for="ledRedToggle" class="inline-flex items-center gap-2.5 cursor-pointer select-none self-start sm:self-center shrink-0">
+            <span class="text-xs font-medium text-slate-400">PADAM</span>
+            <div class="relative">
+              <input id="ledRedToggle" type="checkbox" class="sr-only peer" />
+              <div class="w-14 h-8 bg-slate-700 border border-slate-600 rounded-full peer peer-focus:ring-4 peer-focus:ring-rose-500/30 peer-checked:bg-rose-600 peer-checked:border-rose-400 transition-colors duration-300"></div>
+              <div class="absolute top-1 left-1 bg-white w-6 h-6 rounded-full shadow-md transform transition-transform duration-300 peer-checked:translate-x-6"></div>
+            </div>
+            <span class="text-xs font-medium text-rose-400">HIDUP</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Kad 2: LED Hijau (GPIO 9) -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-center gap-4">
+            <div id="ledGreenIconWrap" class="p-3.5 rounded-2xl bg-slate-800 border border-slate-700 text-slate-500 transition-all duration-300 shrink-0">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-base font-semibold text-white">LED Hijau (GPIO 9)</h2>
+                <span id="ledGreenBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 transition-all">
+                  PADAM
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1 truncate">
+                Topik: <code id="ledGreenTopicLabel" class="text-emerald-400 font-mono">fahmi/led/green</code>
+              </p>
+              <p id="ledGreenLog" class="text-xs text-slate-300 mt-0.5">
+                Log: Sedia untuk dikawal.
+              </p>
+            </div>
+          </div>
+
+          <!-- Suis LED Hijau -->
+          <label for="ledGreenToggle" class="inline-flex items-center gap-2.5 cursor-pointer select-none self-start sm:self-center shrink-0">
+            <span class="text-xs font-medium text-slate-400">PADAM</span>
+            <div class="relative">
+              <input id="ledGreenToggle" type="checkbox" class="sr-only peer" />
+              <div class="w-14 h-8 bg-slate-700 border border-slate-600 rounded-full peer peer-focus:ring-4 peer-focus:ring-emerald-500/30 peer-checked:bg-emerald-600 peer-checked:border-emerald-400 transition-colors duration-300"></div>
+              <div class="absolute top-1 left-1 bg-white w-6 h-6 rounded-full shadow-md transform transition-transform duration-300 peer-checked:translate-x-6"></div>
+            </div>
+            <span class="text-xs font-medium text-emerald-400">HIDUP</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Kad KPI (4 Parameter) -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Suhu</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>
+        </div>
+        <div id="valTemp" class="text-3xl font-bold text-white mt-2">-- °C</div>
+        <div id="metaTemp" class="text-xs text-slate-400 mt-1">Sumber: AHT20 / BMP280</div>
+      </div>
+
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Kelembapan</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+        </div>
+        <div id="valHum" class="text-3xl font-bold text-white mt-2">-- %RH</div>
+        <div class="text-xs text-slate-400 mt-1">Sumber: AHT20</div>
+      </div>
+
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Tekanan Udara</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-purple-400"></span>
+        </div>
+        <div id="valPress" class="text-3xl font-bold text-white mt-2">-- hPa</div>
+        <div class="text-xs text-slate-400 mt-1">Sumber: BMP280</div>
+      </div>
+
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Ketinggian</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+        </div>
+        <div id="valAlt" class="text-3xl font-bold text-white mt-2">-- m</div>
+        <div class="text-xs text-slate-400 mt-1">Anggaran altitud BMP280</div>
+      </div>
+    </section>
+
+    <!-- 5. Graf Individu 2x2 -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <h3 class="text-sm font-semibold text-orange-300 mb-3">Graf Suhu (°C)</h3>
+        <div class="relative h-64 w-full"><canvas id="chartTemp"></canvas></div>
+      </div>
+
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <h3 class="text-sm font-semibold text-sky-300 mb-3">Graf Kelembapan (%RH)</h3>
+        <div class="relative h-64 w-full"><canvas id="chartHum"></canvas></div>
+      </div>
+
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <h3 class="text-sm font-semibold text-purple-300 mb-3">Graf Tekanan Udara (hPa)</h3>
+        <div class="relative h-64 w-full"><canvas id="chartPress"></canvas></div>
+      </div>
+
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <h3 class="text-sm font-semibold text-emerald-300 mb-3">Graf Ketinggian (m)</h3>
+        <div class="relative h-64 w-full"><canvas id="chartAlt"></canvas></div>
+      </div>
+    </section>
+
+    <!-- 6. Footer -->
+    <footer class="bg-slate-900/60 border border-slate-800/80 rounded-2xl px-5 py-3.5 text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div id="lastUpdate">Kemaskini terakhir: -</div>
+      <div class="truncate max-w-full sm:max-w-xl font-mono text-slate-300" id="rawPayload">Payload JSON: -</div>
+    </footer>
+  </div>
+
+  <!-- Toast Notifikasi Ringkas -->
+  <div id="toastBox" class="fixed bottom-5 right-5 z-50 hidden bg-slate-800 border border-slate-700 text-slate-100 text-xs font-medium px-4 py-3 rounded-xl shadow-2xl">
+    <span id="toastMessage"></span>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Konfigurasi Lalai & Penyimpanan localStorage
+    // =========================================================================
+    const STORAGE_KEYS = {
+      broker: "esp32_mqtt_broker",
+      topic: "esp32_mqtt_topic",
+      redTopic: "esp32_mqtt_red_topic",
+      greenTopic: "esp32_mqtt_green_topic",
+      maxPoints: "esp32_mqtt_max_points"
+    };
+
+    const DEFAULTS = {
+      broker: "wss://test.mosquitto.org:8081",
+      topic: "fahmi/data",
+      redTopic: "fahmi/led/red",
+      greenTopic: "fahmi/led/green",
+      maxPoints: 40
+    };
+
+    let currentBroker = localStorage.getItem(STORAGE_KEYS.broker) || DEFAULTS.broker;
+    let currentTopic = localStorage.getItem(STORAGE_KEYS.topic) || DEFAULTS.topic;
+    let currentRedTopic = localStorage.getItem(STORAGE_KEYS.redTopic) || DEFAULTS.redTopic;
+    let currentGreenTopic = localStorage.getItem(STORAGE_KEYS.greenTopic) || DEFAULTS.greenTopic;
+    let maxPoints = parseInt(localStorage.getItem(STORAGE_KEYS.maxPoints), 10) || DEFAULTS.maxPoints;
+    let isPaused = false;
+    let mqttClient = null;
+    let toastTimer = null;
+
+    // Elemen DOM
+    const statusPill = document.getElementById("statusPill");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const badgeActiveTopic = document.getElementById("badgeActiveTopic");
+    const settingsPanel = document.getElementById("settingsPanel");
+    const inputBroker = document.getElementById("inputBroker");
+    const inputTopic = document.getElementById("inputTopic");
+    const inputRedTopic = document.getElementById("inputRedTopic");
+    const inputGreenTopic = document.getElementById("inputGreenTopic");
+    const inputMaxPoints = document.getElementById("inputMaxPoints");
+    const ledRedTopicLabel = document.getElementById("ledRedTopicLabel");
+    const ledGreenTopicLabel = document.getElementById("ledGreenTopicLabel");
+    const ledRedToggle = document.getElementById("ledRedToggle");
+    const ledGreenToggle = document.getElementById("ledGreenToggle");
+    const ledRedIconWrap = document.getElementById("ledRedIconWrap");
+    const ledGreenIconWrap = document.getElementById("ledGreenIconWrap");
+    const ledRedBadge = document.getElementById("ledRedBadge");
+    const ledGreenBadge = document.getElementById("ledGreenBadge");
+    const ledRedLog = document.getElementById("ledRedLog");
+    const ledGreenLog = document.getElementById("ledGreenLog");
+    const toastBox = document.getElementById("toastBox");
+    const toastMessage = document.getElementById("toastMessage");
+
+    // Papar nilai awal
+    inputBroker.value = currentBroker;
+    inputTopic.value = currentTopic;
+    inputRedTopic.value = currentRedTopic;
+    inputGreenTopic.value = currentGreenTopic;
+    inputMaxPoints.value = String(maxPoints);
+    badgeActiveTopic.textContent = currentTopic;
+    ledRedTopicLabel.textContent = currentRedTopic;
+    ledGreenTopicLabel.textContent = currentGreenTopic;
+
+    function showToast(msg) {
+      toastMessage.textContent = msg;
+      toastBox.classList.remove("hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastBox.classList.add("hidden"), 3000);
+    }
+
+    function setConnectionStatus(state, text) {
+      statusText.textContent = text;
+      if (state === "ok") {
+        statusPill.className = "inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+        statusDot.className = "w-2 h-2 rounded-full bg-emerald-400";
+      } else if (state === "err") {
+        statusPill.className = "inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30";
+        statusDot.className = "w-2 h-2 rounded-full bg-rose-400";
+      } else {
+        statusPill.className = "inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30";
+        statusDot.className = "w-2 h-2 rounded-full bg-amber-400 animate-pulse";
+      }
+    }
+
+    // =========================================================================
+    // 2. Graf Chart.js Individu
+    // =========================================================================
+    function createChart(canvasId, label, color) {
+      const ctx = document.getElementById(canvasId).getContext("2d");
+      return new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [{
+            label,
+            data: [],
+            borderColor: color,
+            backgroundColor: color + "26",
+            borderWidth: 2,
+            tension: 0.3,
+            pointRadius: 2.5,
+            fill: true
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          scales: {
+            x: {
+              ticks: { color: "#94a3b8", maxTicksLimit: 7, font: { size: 11 } },
+              grid: { color: "#33415555" }
+            },
+            y: {
+              ticks: { color: "#94a3b8", font: { size: 11 } },
+              grid: { color: "#33415555" }
+            }
+          },
+          plugins: {
+            legend: { display: false }
+          }
+        }
+      });
+    }
+
+    const chartTemp = createChart("chartTemp", "Suhu (°C)", "#f97316");      // Oren
+    const chartHum = createChart("chartHum", "Kelembapan (%RH)", "#38bdf8");   // Biru langit
+    const chartPress = createChart("chartPress", "Tekanan Udara (hPa)", "#a855f7"); // Ungu
+    const chartAlt = createChart("chartAlt", "Ketinggian (m)", "#10b981");     // Hijau zamrud
+    const allCharts = [chartTemp, chartHum, chartPress, chartAlt];
+
+    function pushPoint(chart, timeLabel, value) {
+      if (value === null || value === undefined || Number.isNaN(Number(value))) return;
+      chart.data.labels.push(timeLabel);
+      chart.data.datasets[0].data.push(Number(value));
+      while (chart.data.labels.length > maxPoints) {
+        chart.data.labels.shift();
+        chart.data.datasets[0].data.shift();
+      }
+      chart.update();
+    }
+
+    function trimAllCharts() {
+      allCharts.forEach((chart) => {
+        while (chart.data.labels.length > maxPoints) {
+          chart.data.labels.shift();
+          chart.data.datasets[0].data.shift();
+        }
+        chart.update();
+      });
+    }
+
+    function applySensorData(data, rawString) {
+      const now = new Date().toLocaleTimeString("ms-MY", { hour12: false });
+      document.getElementById("lastUpdate").textContent = "Kemaskini terakhir: " + now;
+      document.getElementById("rawPayload").textContent = "Payload JSON: " + rawString;
+
+      const tempVal = data.aht_temp_c ?? data.bmp_temp_c ?? data.temp ?? null;
+      const humVal = data.humidity_rh ?? data.humidity ?? null;
+      const pressVal = data.pressure_hpa ?? data.pressure ?? null;
+      const altVal = data.altitude_m ?? data.altitude ?? null;
+
+      if (tempVal !== null) {
+        document.getElementById("valTemp").textContent = Number(tempVal).toFixed(2) + " °C";
+        const src = data.aht_temp_c != null ? "AHT20" : "BMP280";
+        document.getElementById("metaTemp").textContent = "Sumber: " + src;
+        pushPoint(chartTemp, now, tempVal);
+      }
+      if (humVal !== null) {
+        document.getElementById("valHum").textContent = Number(humVal).toFixed(2) + " %RH";
+        pushPoint(chartHum, now, humVal);
+      }
+      if (pressVal !== null) {
+        document.getElementById("valPress").textContent = Number(pressVal).toFixed(2) + " hPa";
+        pushPoint(chartPress, now, pressVal);
+      }
+      if (altVal !== null) {
+        document.getElementById("valAlt").textContent = Number(altVal).toFixed(2) + " m";
+        pushPoint(chartAlt, now, altVal);
+      }
+    }
+
+    // =========================================================================
+    // 3. Sambungan MQTT
+    // =========================================================================
+    function connectMQTT() {
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (e) {}
+      }
+
+      setConnectionStatus("warn", "Menyambung...");
+      const clientId = "web_fahmi_" + Math.random().toString(16).slice(2, 8);
+
+      try {
+        mqttClient = mqtt.connect(currentBroker, {
+          clientId,
+          clean: true,
+          reconnectPeriod: 4000,
+          connectTimeout: 8000
+        });
+
+        mqttClient.on("connect", () => {
+          setConnectionStatus("ok", "Bersambung");
+          mqttClient.subscribe(currentTopic, { qos: 0 });
+          showToast(`Bersambung & melanggan ${currentTopic}`);
+        });
+
+        mqttClient.on("reconnect", () => setConnectionStatus("warn", "Menyambung..."));
+        mqttClient.on("offline", () => setConnectionStatus("err", "Luar Talian"));
+        mqttClient.on("close", () => setConnectionStatus("err", "Luar Talian"));
+        mqttClient.on("error", () => setConnectionStatus("err", "Luar Talian"));
+
+        mqttClient.on("message", (topic, message) => {
+          if (isPaused) return;
+          const raw = message.toString();
+          try {
+            const parsed = JSON.parse(raw);
+            applySensorData(parsed, raw);
+          } catch (e) {
+            document.getElementById("rawPayload").textContent = "Payload (bukan JSON): " + raw;
+          }
+        });
+      } catch (err) {
+        setConnectionStatus("err", "Luar Talian");
+        showToast("URL broker tidak sah.");
+      }
+    }
+
+    connectMQTT();
+
+    // =========================================================================
+    // 4. Kawalan Suis LED Merah (GPIO 7) & LED Hijau (GPIO 9)
+    // =========================================================================
+    function updateLedVisual(color, isOn) {
+      if (color === "red") {
+        if (isOn) {
+          ledRedIconWrap.className = "p-3.5 rounded-2xl bg-rose-500/20 border border-rose-400/70 text-rose-400 shadow-[0_0_25px_rgba(244,63,94,0.45)] transition-all duration-300 shrink-0";
+          ledRedBadge.textContent = "HIDUP";
+          ledRedBadge.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/50 transition-all";
+        } else {
+          ledRedIconWrap.className = "p-3.5 rounded-2xl bg-slate-800 border border-slate-700 text-slate-500 transition-all duration-300 shrink-0";
+          ledRedBadge.textContent = "PADAM";
+          ledRedBadge.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 transition-all";
+        }
+      } else {
+        if (isOn) {
+          ledGreenIconWrap.className = "p-3.5 rounded-2xl bg-emerald-500/20 border border-emerald-400/70 text-emerald-400 shadow-[0_0_25px_rgba(16,185,129,0.45)] transition-all duration-300 shrink-0";
+          ledGreenBadge.textContent = "HIDUP";
+          ledGreenBadge.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/50 transition-all";
+        } else {
+          ledGreenIconWrap.className = "p-3.5 rounded-2xl bg-slate-800 border border-slate-700 text-slate-500 transition-all duration-300 shrink-0";
+          ledGreenBadge.textContent = "PADAM";
+          ledGreenBadge.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 transition-all";
+        }
+      }
+    }
+
+    function handleLedToggle(color, isOn, topic, logEl, labelName) {
+      const payload = isOn ? "ON" : "OFF";
+      const timeNow = new Date().toLocaleTimeString("ms-MY", { hour12: false });
+
+      updateLedVisual(color, isOn);
+
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.publish(topic, payload, { qos: 0 }, (err) => {
+          if (err) {
+            logEl.textContent = `Log: [${timeNow}] Gagal hantar "${payload}".`;
+            showToast(`Gagal hantar arahan ${labelName}.`);
+          } else {
+            logEl.textContent = `Log: [${timeNow}] Dihantar "${payload}" ke ${topic}.`;
+            showToast(`${labelName} ${isOn ? "HIDUP" : "PADAM"} ("${payload}").`);
+          }
+        });
+      } else {
+        logEl.textContent = `Log: [${timeNow}] Mod visual (luar talian): "${payload}".`;
+        showToast(`Mod ujian visual: ${labelName} ${isOn ? "HIDUP" : "PADAM"}.`);
+      }
+    }
+
+    ledRedToggle.addEventListener("change", () => {
+      handleLedToggle("red", ledRedToggle.checked, currentRedTopic, ledRedLog, "LED Merah");
+    });
+
+    ledGreenToggle.addEventListener("change", () => {
+      handleLedToggle("green", ledGreenToggle.checked, currentGreenTopic, ledGreenLog, "LED Hijau");
+    });
+
+    // =========================================================================
+    // 5. Acara Butang Header & Borang Tetapan
+    // =========================================================================
+    document.getElementById("btnToggleSettings").addEventListener("click", () => {
+      settingsPanel.classList.toggle("hidden");
+    });
+
+    document.getElementById("settingsForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const newBroker = inputBroker.value.trim();
+      const newTopic = inputTopic.value.trim();
+      const newRed = inputRedTopic.value.trim();
+      const newGreen = inputGreenTopic.value.trim();
+      const newMax = parseInt(inputMaxPoints.value, 10) || 40;
+
+      if (!newBroker || !newTopic || !newRed || !newGreen) {
+        showToast("Sila lengkapkan semua ruangan tetapan.");
+        return;
+      }
+
+      currentBroker = newBroker;
+      currentTopic = newTopic;
+      currentRedTopic = newRed;
+      currentGreenTopic = newGreen;
+      maxPoints = Math.max(5, Math.min(200, newMax));
+
+      localStorage.setItem(STORAGE_KEYS.broker, currentBroker);
+      localStorage.setItem(STORAGE_KEYS.topic, currentTopic);
+      localStorage.setItem(STORAGE_KEYS.redTopic, currentRedTopic);
+      localStorage.setItem(STORAGE_KEYS.greenTopic, currentGreenTopic);
+      localStorage.setItem(STORAGE_KEYS.maxPoints, String(maxPoints));
+
+      badgeActiveTopic.textContent = currentTopic;
+      ledRedTopicLabel.textContent = currentRedTopic;
+      ledGreenTopicLabel.textContent = currentGreenTopic;
+      trimAllCharts();
+      connectMQTT();
+    });
+
+    document.getElementById("btnClear").addEventListener("click", () => {
+      allCharts.forEach((c) => {
+        c.data.labels = [];
+        c.data.datasets[0].data = [];
+        c.update();
+      });
+      showToast("Semua graf telah dikosongkan.");
+    });
+
+    document.getElementById("btnPause").addEventListener("click", (e) => {
+      isPaused = !isPaused;
+      e.currentTarget.textContent = isPaused ? "Sambung Kemas Kini" : "Jeda Kemas Kini";
+    });
+
+    document.getElementById("btnSimulate").addEventListener("click", () => {
+      const mock = {
+        aht_temp_c: Number((27 + Math.random() * 5).toFixed(2)),
+        humidity_rh: Number((58 + Math.random() * 20).toFixed(2)),
+        pressure_hpa: Number((1008 + Math.random() * 8).toFixed(2)),
+        altitude_m: Number((15 + Math.random() * 12).toFixed(2))
+      };
+      applySensorData(mock, JSON.stringify(mock));
+    });
+  </script>
+</body>
+</html>
